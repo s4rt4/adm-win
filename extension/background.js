@@ -96,6 +96,13 @@ async function downloadState(downloadId) {
   }
 }
 
+// Simpan-halaman dari browser: tipe HTML/MHTML atau nama berakhiran .html/.mhtml.
+const PAGE_MIME = /^(text\/html|application\/xhtml\+xml|multipart\/related|message\/rfc822)/i;
+const PAGE_EXT = /\.(html?|shtml|xhtml|mhtml?)$/i;
+function isPageSave(item, filename) {
+  return PAGE_MIME.test(item.mime || "") || PAGE_EXT.test(filename || "");
+}
+
 // Tangkap unduhan baru: KIRIM ke ADM dulu; batalkan di browser hanya setelah
 // bridge mengonfirmasi sukses. Bila gagal, unduhan browser dilanjutkan —
 // jangan pernah cancel+erase sebelum ADM menerima (download bisa hilang total).
@@ -126,6 +133,21 @@ chrome.downloads.onCreated.addListener(async (item) => {
   if (!filename) {
     const hinted = await filenameHint(item.id, 1500);
     if (hinted) filename = hinted.split(/[\\/]/).pop() || undefined;
+  }
+  // "Save page as" (Ctrl+S): Chrome menyimpan halaman yang SUDAH dirender
+  // (plus folder _files / MHTML) dari sesinya sendiri. ADM hanya bisa
+  // mengunduh ulang URL-nya — halaman login/Cloudflare menjawab 302/403 →
+  // selalu gagal, dan simpanan Chrome sudah terlanjur dibatalkan. Biarkan
+  // browser yang menyimpan halaman web.
+  if (isPageSave(item, filename)) {
+    if (paused) {
+      try {
+        await chrome.downloads.resume(item.id);
+      } catch (e) {
+        /* abaikan */
+      }
+    }
+    return;
   }
   // File kecil bisa keburu selesai — cancel/erase pada unduhan complete hanya
   // menghapus riwayat, file tetap ada → jadi dobel dengan ADM. Biarkan browser.
